@@ -1,0 +1,87 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to release (vMAJOR.MINOR.PATCH)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+jobs:
+  check-version:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check version format
+        shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          number='(0|[1-9][0-9]*)'
+          if [[ ! $VERSION =~ ^v$number\.$number\.$number$ ]]; then
+            echo "Invalid version format: expected vMAJOR.MINOR.PATCH" >&2
+            exit 1
+          fi
+
+  validate:
+    needs: check-version
+    uses: ./.github/workflows/validate.yaml
+
+  release:
+    needs: validate
+    # Repeated from check-version: re-running only this job does not run
+    # check-version again, but can change github.triggering_actor.
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.actor == github.repository_owner &&
+      github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ inputs.version }}
+    defaults:
+      run:
+        shell: sh
+
+    steps:
+      # `gh skill publish --tag` is not used because it creates the tag from the
+      # branch name, which may have moved past the validated commit.
+      - name: Create tag
+        run: |
+          set -eu
+          if gh api --method POST "repos/$GH_REPO/git/refs" \
+            -f ref="refs/tags/$VERSION" -f sha="$GITHUB_SHA" --silent; then
+            exit 0
+          fi
+
+          # Accept a tag left on this commit by an earlier attempt, so that a
+          # failed release can be re-run.
+          tagged=$(gh api "repos/$GH_REPO/git/ref/tags/$VERSION" --jq .object.sha)
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "Tag $VERSION already exists on another commit" >&2
+            exit 1
+          fi
+
+      - name: Create GitHub Release
+        run: |
+          set -eu
+          gh release create "$VERSION" \
+            --verify-tag \
+            --title "$VERSION" \
+            --generate-notes

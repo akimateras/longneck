@@ -1,0 +1,69 @@
+name: Validate skills
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: sh
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check skill directories
+        run: |
+          set -eu
+          for dir in skills/*/; do
+            if [ ! -d "$dir" ]; then
+              echo "No skill directories found under skills/" >&2
+              exit 1
+            fi
+            if [ ! -s "${dir}SKILL.md" ]; then
+              echo "Missing or empty file: ${dir}SKILL.md" >&2
+              exit 1
+            fi
+          done
+
+      - name: Run tests
+        run: |
+          set -eu
+          for dir in tests/*/; do
+            echo "Testing $dir"
+            python3 -m unittest discover -s "$dir"
+          done
+
+      # `gh skill` requires GitHub CLI 2.90.0 or later.
+      - name: Validate skills with GitHub CLI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh skill publish --dry-run
+
+      - name: Test local installation with Vercel Skills CLI
+        env:
+          DISABLE_TELEMETRY: "1"
+          DO_NOT_TRACK: "1"
+        run: |
+          set -eu
+          work=$(mktemp -d "$RUNNER_TEMP/skills-test.XXXXXXXX")
+          cd "$work"
+          git init -q
+          npx --yes skills@1.13.1 add "$GITHUB_WORKSPACE" \
+            --agent universal --skill '*' --copy --yes
+
+          # Skills refer to each other by relative path, so every file must be
+          # installed with the same layout as in the repository.
+          diff -r "$GITHUB_WORKSPACE/skills" .agents/skills
