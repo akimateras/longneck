@@ -1,0 +1,7 @@
+interface:
+  display_name: "Longneck Multi Head"
+  short_description: "並列の親から指定された一作業単位を作業用worktreeで実行し記録案を返す"
+  default_prompt: "$longneck-multi-head を使って、親から割り当てられた一作業単位だけを完了してください。"
+
+policy:
+  allow_implicit_invocation: false

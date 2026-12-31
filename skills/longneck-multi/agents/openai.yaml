@@ -1,0 +1,7 @@
+interface:
+  display_name: "Longneck Multi"
+  short_description: "Longneckタスクの干渉しない作業を複数の子エージェントで並列に進行"
+  default_prompt: "$longneck-multi を使って、指定した .longneck タスクの実行可能な作業を並列に進めてください。"
+
+policy:
+  allow_implicit_invocation: true
